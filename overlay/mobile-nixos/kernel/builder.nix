@@ -21,8 +21,6 @@
 , buildPackages
 
 , writeTextFile
-, writeShellScript
-, writeShellScriptBin
 
 , perl
 , bc
@@ -178,7 +176,8 @@ in
 
 let
   evaluatedStructuredConfig = import ./eval-config.nix {
-    inherit lib path version writeShellScript;
+    inherit lib path version;
+    inherit (buildPackages) writeShellScript;
     structuredConfig = (systemBuild-structuredConfig version);
   };
 
@@ -200,7 +199,7 @@ let
   # Inspired from #91991
   # https://github.com/NixOS/nixpkgs/pull/91991
   # (required for menuconfig)
-  pkg-config-helper = writeShellScriptBin "pkg-config" ''
+  pkg-config-helper = buildPackages.writeShellScriptBin "pkg-config" ''
     exec ${buildPackages.pkg-config}/bin/${buildPackages.pkg-config.targetPrefix}pkg-config "$@"
   '';
 in
@@ -609,7 +608,7 @@ stdenv.mkDerivation (inputArgs // {
         if [ -e scripts/kconfig/nconf-cfg.sh ]; then
           # Replace the script with a hardcoded equivalent result.
           # The script echoes values that are sourced (.) in a Makefile.
-          cat ${writeShellScript "nconf-cfg.sh" ''
+          cat ${buildPackages.writeShellScript "nconf-cfg.sh" ''
             export PKG_CONFIG_PATH="${buildPackages.ncurses6.dev}/lib/pkgconfig"
             PKGS="ncursesw menuw panelw"
             echo cflags=\"$(pkg-config --cflags $PKGS)\"
