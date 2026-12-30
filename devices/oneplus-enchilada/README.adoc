@@ -115,8 +115,11 @@ IPv6 IMS bearer and mobile data reconnected. The operator service mask reset
 to zero, IMS voice remained enabled and the modem still preferred packet
 voice. A subsequent call to SFR voicemail (123) remained `voice-ip, lte`
 for the duration of the test; an HTTPS request over the mobile data interface
-also succeeded during the call. Incoming calls, ordinary-call audio and
-persistence after a full reboot remain to be verified.
+also succeeded during the call. Two-way audio was verified by recording
+and replaying voicemail. After reboot, the active profile reverted to
+`Oversea-Commercial_DS`, voice was disabled, and the modem preferred CS.
+Repeating the setup restored the dedicated IPv6 IMS bearer and registration.
+Incoming calls and automatic boot initialization remain to be verified.
 
 PDC selection is persistent, device- and carrier-dependent, and can briefly
 interrupt cellular service. The test only selected an already installed
@@ -125,10 +128,21 @@ specific phone, first record the active profile and resolve the local ID of
 `ROW_Commercial` from `qmicli -d qrtr://0 --pdc-list-configs=software`.
 Use `qmicli -d qrtr://0 --pdc-activate-config=software,<profile-id>` to select
 that existing profile, and the same command with the original ID to restore
-it. Profile IDs vary between devices. The tool does not select profiles or
-change settings at boot. `qcom-ims-control disable` disables IMS voice and
-registration, clears the operator mask and prefers circuit-switched voice
-again.
+it. Profile IDs vary between devices. `qcom-ims-control profile-status`
+queries the actual active ID without enumerating every stored configuration.
+
+To restore the tested configuration at boot, opt in with
+`mobile.quirks.qualcomm.sdm845-modem.volte.enable = true;` and set
+`volte.operatorCode` to the home SIM MCC/MNC and `volte.profileId` to the
+recorded local PDC ID. The `qcom-volte-init` service retries until the SIM
+is registered, checks its home operator and waits for calls to finish, then
+initializes IMS and verifies the active profile and cellular IMS registration.
+It skips reconfiguration when the correct profile and voice preference are
+already present. The option is disabled by default.
+
+`qcom-ims-control disable` disables IMS voice and registration, clears the
+operator mask and prefers circuit-switched voice again. Disable the boot
+service and restore the original profile manually to revert the setup.
 
 The IMS settings sequence is based on the QMI research by
 link:https://www.openimsd.de/pages/architecture.html[OpenIMSd].

@@ -182,7 +182,7 @@ static void call_status(QmiDevice *device)
     qmi_message_voice_get_all_call_info_output_get_result(output, &error);
     check();
     GArray *calls;
-    if (qmi_message_voice_get_all_call_info_output_get_call_information(output, &calls, NULL)) {
+    if (qmi_message_voice_get_all_call_info_output_get_call_information(output, &calls, NULL) && calls->len > 0) {
         for (guint i = 0; i < calls->len; i++) {
             QmiMessageVoiceGetAllCallInfoOutputCallInformationCall call =
                 g_array_index(calls, QmiMessageVoiceGetAllCallInfoOutputCallInformationCall, i);
@@ -197,11 +197,86 @@ static void call_status(QmiDevice *device)
     release(device, client);
 }
 
+typedef struct {
+    QmiIndicationPdcGetSelectedConfigOutput *output;
+    gboolean waiting;
+    guint timeout_id;
+} PdcSelection;
+
+static void selected_config(QmiClientPdc *client,
+                            QmiIndicationPdcGetSelectedConfigOutput *output,
+                            PdcSelection *selection)
+{
+    (void)client;
+    guint32 token;
+    if (!qmi_indication_pdc_get_selected_config_output_get_token(output, &token, NULL) || token != 42)
+        return;
+    if (selection->output)
+        return;
+    selection->output = qmi_indication_pdc_get_selected_config_output_ref(output);
+    if (selection->waiting)
+        g_main_loop_quit(loop);
+}
+
+static gboolean selected_timeout(gpointer data)
+{
+    PdcSelection *selection = data;
+    selection->timeout_id = 0;
+    g_main_loop_quit(loop);
+    return G_SOURCE_REMOVE;
+}
+
+static int profile_status(QmiDevice *device)
+{
+    QmiClient *client = allocate(device, QMI_SERVICE_PDC);
+    PdcSelection selection = { 0 };
+    gulong handler = g_signal_connect(client, "get-selected-config", G_CALLBACK(selected_config), &selection);
+    g_autoptr(QmiMessagePdcGetSelectedConfigInput) request = qmi_message_pdc_get_selected_config_input_new();
+    qmi_message_pdc_get_selected_config_input_set_config_type(request, QMI_PDC_CONFIGURATION_TYPE_SOFTWARE, &error);
+    check();
+    qmi_message_pdc_get_selected_config_input_set_token(request, 42, &error);
+    check();
+    qmi_client_pdc_get_selected_config(QMI_CLIENT_PDC(client), request, 10, NULL, done, NULL);
+    g_autoptr(QmiMessagePdcGetSelectedConfigOutput) response =
+        qmi_client_pdc_get_selected_config_finish(QMI_CLIENT_PDC(client), wait_result(), &error);
+    check();
+    qmi_message_pdc_get_selected_config_output_get_result(response, &error);
+    check();
+    if (!selection.output) {
+        selection.waiting = TRUE;
+        selection.timeout_id = g_timeout_add_seconds(8, selected_timeout, &selection);
+        g_main_loop_run(loop);
+        selection.waiting = FALSE;
+        if (selection.timeout_id)
+            g_source_remove(selection.timeout_id);
+    }
+    g_signal_handler_disconnect(client, handler);
+    int status = EXIT_FAILURE;
+    guint16 indication_result;
+    GArray *id;
+    if (selection.output &&
+        qmi_indication_pdc_get_selected_config_output_get_indication_result(selection.output, &indication_result, NULL) &&
+        indication_result == 0 &&
+        qmi_indication_pdc_get_selected_config_output_get_active_id(selection.output, &id, NULL) && id->len > 0) {
+        printf("Active profile: ");
+        for (guint i = 0; i < id->len; i++)
+            printf("%s%02X", i ? ":" : "", g_array_index(id, guint8, i));
+        puts("");
+        status = EXIT_SUCCESS;
+    } else {
+        g_printerr("Unable to read active PDC profile\n");
+    }
+    if (selection.output)
+        qmi_indication_pdc_get_selected_config_output_unref(selection.output);
+    release(device, client);
+    return status;
+}
+
 int main(int argc, char **argv)
 {
     int operation = 0;
-    if (argc != 2 || (strcmp(argv[1], "status") && strcmp(argv[1], "enable") && strcmp(argv[1], "disable") && strcmp(argv[1], "call-status"))) {
-        fprintf(stderr, "Usage: %s status|enable|disable|call-status\n", argv[0]);
+    if (argc != 2 || (strcmp(argv[1], "status") && strcmp(argv[1], "enable") && strcmp(argv[1], "disable") && strcmp(argv[1], "call-status") && strcmp(argv[1], "profile-status"))) {
+        fprintf(stderr, "Usage: %s status|enable|disable|call-status|profile-status\n", argv[0]);
         return EXIT_FAILURE;
     }
     if (!strcmp(argv[1], "enable")) operation = 1;
@@ -221,6 +296,11 @@ int main(int argc, char **argv)
     qmi_device_open_finish(device, wait_result(), &error);
     check();
 
+    if (!strcmp(argv[1], "profile-status")) {
+        int status = profile_status(device);
+        g_main_loop_unref(loop);
+        return status;
+    }
     if (!strcmp(argv[1], "call-status")) {
         call_status(device);
         g_main_loop_unref(loop);
