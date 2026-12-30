@@ -84,7 +84,7 @@ in
         # This is because the firmware is compressed in `apply` on `hardware.firmware`.
         firmwareFilesList = lib.flatten options.hardware.firmware.definitions;
       })
-    ];
+    ] ++ optional cfg.sdm845-modem.enable (pkgs.callPackage ./qcom-ims-control.nix { });
 
     # VoLTE. The modem runs its own IMS stack but asks the AP, through the
     # QMI "IMS Data" service (770), to bring up the IMS APN connection.
