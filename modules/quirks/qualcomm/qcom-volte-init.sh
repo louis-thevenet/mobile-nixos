@@ -7,6 +7,11 @@ field() {
 }
 
 modem=$(mmcli -m any -K)
+while [ "$(field modem.generic.state-failed-reason <<< "$modem")" = sim-missing ]; do
+  echo "Waiting for SIM insertion"
+  sleep 30
+  modem=$(mmcli -m any -K)
+done
 state=$(field modem.generic.state <<< "$modem")
 if [ "$state" != registered ] && [ "$state" != connected ]; then
   echo "Waiting for modem registration (state: $state)"

@@ -149,11 +149,12 @@ in
         after = [ "ModemManager.service" "81voltd.service" ];
         unitConfig.StartLimitIntervalSec = 0;
         serviceConfig = {
-          Type = "oneshot";
+          # Modem registration may be unavailable indefinitely (e.g. no SIM).
+          # Run in the background so boot and system switches can complete.
+          Type = "exec";
           RemainAfterExit = true;
           Restart = "on-failure";
           RestartSec = 30;
-          TimeoutStartSec = 150;
         };
         environment.LC_ALL = "C";
         path = [ imsControl config.networking.modemmanager.package pkgs.libqmi pkgs.coreutils pkgs.gawk pkgs.gnugrep ];
