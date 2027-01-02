@@ -133,6 +133,8 @@ in
       patches = (old.patches or [ ]) ++ [
         ./modemmanager-netlink-fix-use-after-free.patch
         ./modemmanager-fix-cleanup-of-multiplexed-bearers.patch
+        # ModemManager !1511: silence debug-only WDS reports during quick suspend.
+        ./modemmanager-disable-wds-reports-on-suspend.patch
       ];
       postPatch = (old.postPatch or "") + ''
         substituteInPlace data/ModemManager.service.in \
