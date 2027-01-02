@@ -46,6 +46,16 @@ in
         Enable this on a mainline-based SDM845 device for modem support
       '';
     };
+    quirks.qualcomm.sdm845-modem.wakeOnMobileData = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Allow the IPA network accelerator to wake the system for incoming
+        mobile data. When disabled, data and push notifications over cellular
+        are processed on the next wake, while modem signaling uses its own
+        wakeup source.
+      '';
+    };
     quirks.qualcomm.sdm845-modem.volte = {
       enable = lib.mkEnableOption "automatic IMS initialization for an explicitly selected carrier profile";
       operatorCode = mkOption {
@@ -59,6 +69,15 @@ in
     };
   };
   config = mkIf (anyCompatible) {
+    # The IPA wakes for incoming cellular traffic, independently of calls/SMS.
+    # Use its native wakeup switch (also used by postmarketOS).
+    services.udev.extraRules = mkIf cfg.sdm845-modem.enable ''
+      ACTION=="add|bind|change", SUBSYSTEM=="platform", DRIVER=="ipa", TEST=="power/wakeup", ATTR{power/wakeup}="${if cfg.sdm845-modem.wakeOnMobileData then "enabled" else "disabled"}"
+    '';
+    systemd.tmpfiles.rules = mkIf cfg.sdm845-modem.enable [
+      "w- /sys/bus/platform/devices/1e40000.ipa/power/wakeup - - - - ${if cfg.sdm845-modem.wakeOnMobileData then "enabled" else "disabled"}"
+    ];
+
     # Makes platform-specific firmware files available in an uncompressed form at:
     # /run/current-system/sw/share/uncompressed-firmware/qcom/sdm845/
     # This is used by userspace components unaware of the possible xz compression.
